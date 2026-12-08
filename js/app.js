@@ -434,8 +434,8 @@ function cargarTiposEstructura() {
 // CATÁLOGOS
 // ==============================
 
-async function cargarCatalogos() {
 
+async function cargarCatalogos() {
     const CACHE_KEY = "activaciones_catalogos";
     const CACHE_TIME = 1000 * 60 * 30; // 30 minutos
 
@@ -446,71 +446,73 @@ async function cargarCatalogos() {
     // ==========================================
 
     try {
-
-        const cacheGuardado =
-            localStorage.getItem(CACHE_KEY);
+        const cacheGuardado = localStorage.getItem(CACHE_KEY);
 
         if (cacheGuardado) {
+            const cache = JSON.parse(cacheGuardado);
+            const tiempoActual = Date.now();
+            const timestamp = Number(cache.timestamp);
+            const edadCache = tiempoActual - timestamp;
 
-            const cache =
-                JSON.parse(cacheGuardado);
-
-            const tiempoActual =
-                Date.now();
-
-                cacheValido =
+            cacheValido =
                 cache.data &&
-                cache.timestamp;
+                Array.isArray(cache.data.cedis) &&
+                Array.isArray(cache.data.modelos) &&
+                Array.isArray(cache.data.usuarios) &&
+                Array.isArray(cache.data.agencias) &&
+                Number.isFinite(timestamp) &&
+                edadCache >= 0 &&
+                edadCache <= CACHE_TIME;
 
             if (cacheValido) {
-
-                console.log(
-                    "⚡ Catálogos cargados desde caché"
-                );
+                console.log("⚡ Catálogos cargados desde caché.");
 
                 catalogos = cache.data;
 
                 llenarSelect(
                     cedi,
-                    cache.data.cedis,
+                    catalogos.cedis,
                     "CEDI",
                     "CEDI"
                 );
 
                 llenarDatalistModelos(
-                    cache.data.modelos
+                    catalogos.modelos
                 );
 
                 prepararCambioCedi();
 
+                cargarActivadoresPorCedi();
+                cargarAgenciasPorCedi();
+
+                validarFormulario();
+            } else {
+                console.warn(
+                    "El caché no existe, está vencido o tiene datos incompletos."
+                );
             }
-
         }
-
     } catch (error) {
+        cacheValido = false;
 
         console.warn(
             "No se pudo leer el caché:",
             error
         );
-
     }
-
 
     // ==========================================
     // 2. ACTUALIZAR EN SEGUNDO PLANO
     // ==========================================
 
     try {
-
         console.log(
             "🌐 Actualizando catálogos en segundo plano..."
         );
 
-        const respuesta =
-            await fetch(
-                `${URL_SCRIPT}?action=catalogos`
-            );
+        const respuesta = await fetch(
+            `${URL_SCRIPT}?action=catalogos`
+        );
 
         if (!respuesta.ok) {
             throw new Error(
@@ -518,35 +520,28 @@ async function cargarCatalogos() {
             );
         }
 
-        const data =
-            await respuesta.json();
+        const data = await respuesta.json();
 
-        if (!data.ok) {
-
-            console.warn(
-                "Apps Script no pudo actualizar los catálogos."
+        if (
+            !data.ok ||
+            !Array.isArray(data.cedis) ||
+            !Array.isArray(data.modelos) ||
+            !Array.isArray(data.usuarios) ||
+            !Array.isArray(data.agencias)
+        ) {
+            throw new Error(
+                "La respuesta de catálogos está incompleta."
             );
-
-            return;
         }
-
 
         // ==========================================
         // 3. GUARDAR VALORES ACTUALES
         // ==========================================
 
-        const cediActual =
-            cedi.value;
-
-        const activadorActual =
-            activador.value;
-
-        const agenciaActual =
-            agencia.value;
-
-        const modeloActual =
-            modelo.value;
-
+        const cediActual = cedi.value;
+        const activadorActual = activador.value;
+        const agenciaActual = agencia.value;
+        const modeloActual = modelo.value;
 
         // ==========================================
         // 4. GUARDAR DATOS ACTUALIZADOS
@@ -555,7 +550,6 @@ async function cargarCatalogos() {
         catalogos = data;
 
         try {
-
             localStorage.setItem(
                 CACHE_KEY,
                 JSON.stringify({
@@ -565,18 +559,14 @@ async function cargarCatalogos() {
             );
 
             console.log(
-                "✓ Catálogos actualizados en segundo plano"
+                "✓ Catálogos actualizados en caché."
             );
-
         } catch (error) {
-
             console.warn(
                 "No se pudo guardar el caché:",
                 error
             );
-
         }
-
 
         // ==========================================
         // 5. ACTUALIZAR CEDI
@@ -589,7 +579,6 @@ async function cargarCatalogos() {
             "CEDI"
         );
 
-        // Restaurar CEDI seleccionado
         if (
             cediActual &&
             data.cedis.some(
@@ -599,17 +588,12 @@ async function cargarCatalogos() {
             cedi.value = cediActual;
         }
 
-
         // ==========================================
         // 6. ACTUALIZAR MODELOS
         // ==========================================
 
-        llenarDatalistModelos(
-            data.modelos
-        );
-
+        llenarDatalistModelos(data.modelos);
         modelo.value = modeloActual;
-
 
         // ==========================================
         // 7. ACTUALIZAR ACTIVADORES
@@ -618,20 +602,16 @@ async function cargarCatalogos() {
         cargarActivadoresPorCedi();
 
         if (activadorActual) {
-
-            const activadorExiste =
-                data.usuarios.some(
-                    item =>
-                        item.CEDI === cediActual &&
-                        item.ACTIVADOR === activadorActual
-                );
+            const activadorExiste = data.usuarios.some(
+                item =>
+                    item.CEDI === cedi.value &&
+                    item.ACTIVADOR === activadorActual
+            );
 
             if (activadorExiste) {
                 activador.value = activadorActual;
             }
-
         }
-
 
         // ==========================================
         // 8. ACTUALIZAR AGENCIAS
@@ -641,50 +621,36 @@ async function cargarCatalogos() {
 
         agencia.value = agenciaActual;
 
-
         // ==========================================
-        // 9. VOLVER A VALIDAR FORMULARIO
+        // 9. VALIDAR FORMULARIO
         // ==========================================
-
-        validarFormulario();
 
         prepararCambioCedi();
-
+        validarFormulario();
 
         console.log(
-            "✓ Catálogos sincronizados correctamente"
+            "✓ Catálogos sincronizados correctamente."
         );
 
-
     } catch (error) {
-
         console.warn(
-            "⚠️ No se pudieron actualizar los catálogos:",
+            "No se pudieron actualizar los catálogos:",
             error
         );
 
-        // ==========================================
-        // SI EXISTE CACHÉ, LA APP CONTINÚA
-        // ==========================================
-
         if (cacheValido) {
-
             console.log(
-                "⚡ Se continúa utilizando el caché."
+                "Se continúa utilizando el caché válido."
             );
-
         } else {
-
             mostrarMensaje(
                 "error",
-                "No se pudieron cargar los catálogos."
+                "No se pudieron cargar los catálogos. Verifica tu conexión e intenta nuevamente."
             );
-
         }
-
     }
-
 }
+
 
 
 // =====================================================
@@ -1015,26 +981,80 @@ function generarRequestId() {
     );
 }
 
+
 const COLA_KEY = "activaciones_cola_pendientes";
 
 const enEnvio = new Set();
 
 function leerCola() {
-    try { return JSON.parse(localStorage.getItem(COLA_KEY) || "[]"); }
-    catch { return []; }
+    const contenido = localStorage.getItem(COLA_KEY);
+
+    if (!contenido) return [];
+
+    const cola = JSON.parse(contenido);
+
+    if (!Array.isArray(cola)) {
+        throw new Error("La cola de activaciones tiene un formato inválido.");
+    }
+
+    return cola;
 }
+
 function guardarCola(cola) {
-    try { localStorage.setItem(COLA_KEY, JSON.stringify(cola)); }
-    catch (e) { console.warn("No se pudo guardar la cola", e); }
+    const contenido = JSON.stringify(cola);
+
+    localStorage.setItem(COLA_KEY, contenido);
+
+    // Comprobar que realmente quedó almacenada
+    const verificacion = localStorage.getItem(COLA_KEY);
+
+    if (verificacion !== contenido) {
+        throw new Error("No se pudo verificar el guardado de las activaciones.");
+    }
+
+    return true;
 }
+
 function encolar(item) {
     const cola = leerCola();
-    cola.push(item);
+
+    // Evitar agregar dos veces la misma solicitud
+    if (!cola.some(x => x.requestId === item.requestId)) {
+        cola.push(item);
+    }
+
     guardarCola(cola);
+
+    return true;
 }
+
+
 function quitarDeCola(requestId) {
-    guardarCola(leerCola().filter(x => x.requestId !== requestId));
+    try {
+        const cola = leerCola().filter(
+            x => x.requestId !== requestId
+        );
+
+        guardarCola(cola);
+
+        return true;
+
+    } catch (error) {
+        console.error(
+            "No se pudo actualizar la cola:",
+            error
+        );
+
+        mostrarMensaje(
+            "error",
+            "El servidor respondió, pero no se pudo limpiar la copia guardada en este teléfono. La activación podría volver a verificarse automáticamente. No borres los datos del navegador.",
+            15000
+        );
+
+        return false;
+    }
 }
+
 
 // Un solo intento, con timeout. Devuelve: ok | duplicada | definitivo | reintentar
 async function enviarActivacion(item) {
@@ -1061,10 +1081,30 @@ async function enviarActivacion(item) {
         if (!respuesta.ok) return { estado: "reintentar" };
 
         const data = await respuesta.json();
-        if (data.ok) return { estado: "ok", data };
-        if (data.duplicada) return { estado: "duplicada", data };
-        if (data.reintentar || data.pendiente) return { estado: "reintentar", data };
-        return { estado: "definitivo", data };
+        
+            if (data.ok) {
+                return { estado: "ok", data };
+            }
+
+            if (data.duplicada) {
+                return { estado: "duplicada", data };
+            }
+
+            // El servidor confirmó que ya existe un respaldo pendiente.
+            // No es necesario reenviar desde el teléfono.
+            if (data.pendiente) {
+                return { estado: "pendiente_servidor", data };
+            }
+
+            if (data.reintentar) {
+                return { estado: "reintentar", data };
+            }
+
+            return { estado: "definitivo", data };
+
+                    
+        
+        
 
     } catch (e) {
         return { estado: "reintentar" };
@@ -1075,38 +1115,133 @@ async function enviarActivacion(item) {
     }
 }
 
+
 let vaciandoCola = false;
+
 async function vaciarCola() {
+
     if (vaciandoCola) return;
+
     vaciandoCola = true;
 
     try {
-        for (const item of leerCola()) {
+
+        let cola;
+
+        // Leer la cola de forma controlada
+        try {
+
+            cola = leerCola();
+
+        } catch (error) {
+
+            console.error(
+                "No se pudo leer la cola de activaciones:",
+                error
+            );
+
+            mostrarMensaje(
+                "error",
+                "No se pudo leer la copia de las activaciones guardadas en este teléfono. No borres los datos del navegador. Es necesario revisar la información almacenada.",
+                15000
+            );
+
+            return;
+        }
+
+        for (const item of cola) {
+
+            // Evitar procesar registros incompletos
+            if (!item || !item.requestId) {
+                console.error(
+                    "Se encontró un registro inválido en la cola:",
+                    item
+                );
+                continue;
+            }
 
             const r = await enviarActivacion(item);
 
-            // Se intentará de nuevo en el siguiente ciclo
-            if (r.estado === "reintentar") continue;
+            // Si hay un error temporal, conservar el registro
+            if (r.estado === "reintentar") {
+                continue;
+            }
 
-            quitarDeCola(item.requestId);
+            // El servidor confirmó que existe un respaldo pendiente
+            if (r.estado === "pendiente_servidor") {
 
-            if (r.estado === "duplicada" || r.estado === "definitivo") {
+                if (!quitarDeCola(item.requestId)) {
+                    continue;
+                }
+
                 mostrarMensaje(
-                    "error",
-                    `La activación de la serie ${item.serie} no se registró: ` +
-                    ((r.data && r.data.mensaje) || "error desconocido"),
-                    20000
+                    "exito",
+                    `La activación de la serie ${item.serie} quedó respaldada en el servidor y se recuperará automáticamente.`,
+                    12000
                 );
+
+                continue;
+            }
+
+            // Solo retirar registros cuando el servidor respondió
+            // con un resultado definitivo
+            if (
+                r.estado === "ok" ||
+                r.estado === "duplicada" ||
+                r.estado === "definitivo"
+            ) {
+
+                if (!quitarDeCola(item.requestId)) {
+                    continue;
+                }
+
+                if (r.estado === "duplicada" || r.estado === "definitivo") {
+
+                    mostrarMensaje(
+                        "error",
+                        `La activación de la serie ${item.serie} no se registró: ` +
+                        ((r.data && r.data.mensaje) || "error desconocido"),
+                        20000
+                    );
+
+                } else if (r.estado === "ok") {
+
+                    mostrarMensaje(
+                        "exito",
+                        `La activación de la serie ${item.serie} se registró correctamente.`,
+                        5000
+                    );
+
+                }
             }
         }
+
+    } catch (error) {
+
+        console.error(
+            "Error inesperado al procesar la cola:",
+            error
+        );
+
+        mostrarMensaje(
+            "error",
+            "Ocurrió un problema al procesar las activaciones pendientes. Se conservarán para intentar nuevamente.",
+            12000
+        );
+
     } finally {
+
         vaciandoCola = false;
+
     }
 }
 
 document.addEventListener("DOMContentLoaded", vaciarCola);
 window.addEventListener("online", vaciarCola);
 setInterval(vaciarCola, 30000);
+
+
+
 
 
 // ==============================
@@ -1155,43 +1290,81 @@ async function registrarActivacion() {
                 : "NO"
         };
 
-        // 1. Primero se guarda en el teléfono
-        encolar(item);
+        
+            // 1. Primero guardar y verificar la información en el teléfono
+            try {
+                encolar(item);
 
-        // 2. Luego se intenta enviar
-        const r = await enviarActivacion(item);
+            } catch (error) {
+                console.error("Error al guardar la cola local:", error);
 
-        if (r.estado === "ok") {
+                mostrarMensaje(
+                    "error",
+                    "No se pudo guardar una copia de la activación en este teléfono. Tus datos siguen en el formulario. No cierres la aplicación e intenta nuevamente.",
+                    15000
+                );
 
-            quitarDeCola(item.requestId);
-            mostrarMensaje(
-                "exito",
-                r.data.repetido
-                    ? "La activación ya había sido registrada correctamente."
-                    : "Activación guardada correctamente.",
-                5000
-            );
-            limpiarFormulario();
+                return;
+            }
 
-        } else if (r.estado === "duplicada" || r.estado === "definitivo") {
+            // 2. Después intentar enviarla al servidor
+            const r = await enviarActivacion(item);
 
-            quitarDeCola(item.requestId);
-            mostrarMensaje(
-                "error",
-                r.data.mensaje || "No se pudo registrar la activación.",
-                15000
-            );
 
-        } else {
+if (r.estado === "ok") {
 
-            // Se queda en la cola y se reenvía sola
-            mostrarMensaje(
-                "error",
-                "Sin conexión o servidor ocupado. La activación quedó guardada en este teléfono y se enviará automáticamente.",
-                15000
-            );
-            limpiarFormulario();
-        }
+    const colaLimpia = quitarDeCola(item.requestId);
+
+    if (colaLimpia) {
+        mostrarMensaje(
+            "exito",
+            r.data.repetido
+                ? "La activación ya había sido registrada correctamente."
+                : "Activación guardada correctamente.",
+            5000
+        );
+    }
+
+    limpiarFormulario();
+
+} else if (r.estado === "pendiente_servidor") {
+
+    const colaLimpia = quitarDeCola(item.requestId);
+
+    if (colaLimpia) {
+        mostrarMensaje(
+            "exito",
+            "La activación quedó respaldada en el servidor y se recuperará automáticamente.",
+            12000
+        );
+    }
+
+    limpiarFormulario();
+
+} else if (r.estado === "duplicada" || r.estado === "definitivo") {
+
+    const colaLimpia = quitarDeCola(item.requestId);
+
+    if (colaLimpia) {
+        mostrarMensaje(
+            "error",
+            r.data.mensaje || "No se pudo registrar la activación.",
+            15000
+        );
+    }
+
+} else {
+
+    // Se queda en la cola y se reenvía sola
+    mostrarMensaje(
+        "error",
+        "Sin conexión o servidor ocupado. La activación quedó guardada en este teléfono y se enviará automáticamente.",
+        15000
+    );
+    limpiarFormulario();
+}
+
+
 
     } finally {
 
@@ -1652,9 +1825,25 @@ async function buscarHistorial() {
 }
 
 
-// ==========================================
+
+function escaparHTML(valor) {
+    return String(valor ?? "").replace(/[&<>"']/g, caracter => {
+        const caracteres = {
+            "&": "&amp;",
+            "<": "&lt;",
+            ">": "&gt;",
+            '"': "&quot;",
+            "'": "&#39;"
+        };
+
+        return caracteres[caracter];
+    });
+}
+
+
+// ================================
 // CONSULTAR Y MOSTRAR HISTORIAL
-// ==========================================
+// ================================
 
 async function consultarHistorial(
     cediValor,
@@ -1694,6 +1883,7 @@ async function consultarHistorial(
             `&modelo=${encodeURIComponent(mostrarEstado ? modeloValor : "")}`;
 
         const respuesta = await fetch(url, { cache: "no-store" });
+
         if (!respuesta.ok) {
             throw new Error(`Error HTTP ${respuesta.status}`);
         }
@@ -1702,7 +1892,9 @@ async function consultarHistorial(
 
         if (!data.ok) {
             contenedor.innerHTML =
-                `<p>${data.mensaje || "No se pudo consultar el historial."}</p>`;
+                `<p>${escaparHTML(
+                    data.mensaje || "No se pudo consultar el historial."
+                )}</p>`;
             return;
         }
 
@@ -1726,9 +1918,9 @@ async function consultarHistorial(
 
             if (mostrarEstado) {
                 const opciones = opcionesEstado.map(estado => `
-                    <option value="${estado}"
+                    <option value="${escaparHTML(estado)}"
                         ${item.estado === estado ? "selected" : ""}>
-                        ${estado}
+                        ${escaparHTML(estado)}
                     </option>
                 `).join("");
 
@@ -1736,11 +1928,11 @@ async function consultarHistorial(
                     <td>
                         <select
                             class="estado-historial"
-                            data-cedi="${cediValor}"
-                            data-hoja="${item.hoja || ""}"
-                            data-fila="${item.fila || ""}"
-                            data-serie="${item.serie || ""}"
-                            data-estado-anterior="${item.estado || ""}"
+                            data-cedi="${escaparHTML(cediValor)}"
+                            data-hoja="${escaparHTML(item.hoja || "")}"
+                            data-fila="${escaparHTML(item.fila || "")}"
+                            data-serie="${escaparHTML(item.serie || "")}"
+                            data-estado-anterior="${escaparHTML(item.estado || "")}"
                             aria-label="Estado de la activación">
                             <option value="">Seleccionar estado</option>
                             ${opciones}
@@ -1751,9 +1943,9 @@ async function consultarHistorial(
 
             return `
                 <tr>
-                    <td>${item.fecha || ""}</td>
-                    <td>${item.modelo || ""}</td>
-                    <td>${item.serie || ""}</td>
+                    <td>${escaparHTML(item.fecha || "")}</td>
+                    <td>${escaparHTML(item.modelo || "")}</td>
+                    <td>${escaparHTML(item.serie || "")}</td>
                     ${celdaEstado}
                 </tr>
             `;
@@ -1774,7 +1966,7 @@ async function consultarHistorial(
                 </table>
             </div>
             <div class="total-historial">
-                Total activaciones: ${data.total}
+                Total activaciones: ${escaparHTML(data.total ?? 0)}
             </div>
         `;
 
@@ -1787,10 +1979,13 @@ async function consultarHistorial(
 
     } catch (error) {
         console.error("Error al consultar historial:", error);
+
         contenedor.innerHTML =
             "<p>Error al consultar historial. Revisa la consola para más detalles.</p>";
     }
 }
+
+
 
 // ==========================================
 // GUARDAR ESTADO EN LA COLUMNA J
@@ -1817,21 +2012,12 @@ async function guardarEstadoActivacion(evento) {
         "Ticket informativo"
     ];
 
-    // Confirmar antes de enviar a Reparaciones.
+        // Confirmar antes de enviar a Reparaciones.
     if (estadosReparacion.includes(estado)) {
-        let mensaje;
+        const mensaje =
+            `¿Deseas enviar esta motocicleta a Reparaciones ` +
+            `con el estado "${estado}"?`;
 
-        if (estadoAnterior === estado) {
-            mensaje =
-                `Esta reparación ya está marcada como ${estado}. ` +
-                "¿Aun así deseas continuar?";
-        } else {
-            mensaje =
-                `¿Deseas enviar esta motocicleta a Reparaciones ` +
-                `con el estado "${estado}"?`;
-        }
-
-        // Si cancela, conservar el estado anterior.
         if (!confirm(mensaje)) {
             select.value = estadoAnterior;
             return;
